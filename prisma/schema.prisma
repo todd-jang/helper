@@ -1,0 +1,368 @@
+// Helper Match - 내 주변 헬퍼 찾기 플랫폼
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ==================== 사용자 ====================
+
+model User {
+  id            String    @id @default(cuid())
+  email         String?   @unique
+  phone         String?   @unique
+  password      String?
+  name          String
+  nickname      String?
+  profileImage  String?
+  
+  // 회원 등급
+  membershipType MembershipType @default(FREE)
+  membershipExpiry DateTime?
+  
+  // 인증 상태
+  isPhoneVerified Boolean   @default(false)
+  isIdentityVerified Boolean @default(false)
+  
+  // 뱃지
+  badges        Badge[]
+  
+  // 위험도
+  riskLevel     RiskLevel  @default(MEDIUM)
+  warningCount  Int        @default(0)
+  isBlocked     Boolean    @default(false)
+  blockedAt     DateTime?
+  blockReason   String?
+  
+  // 헬퍼 관련
+  isHelper      Boolean    @default(false)
+  helperType    HelperType?
+  helperProfile HelperProfile?
+  
+  // 커뮤니티
+  meetupParticipants MeetupParticipant[]
+  chatMessages       ChatMessage[]
+  
+  // 마켓
+  marketItems    MarketItem[]
+  
+  // 거래
+  reviewsGiven   Review[]  @relation("ReviewAuthor")
+  reviewsReceived Review[] @relation("ReviewTarget")
+  
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+}
+
+enum MembershipType {
+  FREE
+  PREMIUM  // 49,000원/월
+}
+
+enum RiskLevel {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum HelperType {
+  GENERAL    // 일반 헬퍼
+  SENIOR     // 어르신 헬퍼 (60대 이상)
+}
+
+// ==================== 뱃지 ====================
+
+model Badge {
+  id          String   @id @default(cuid())
+  name        String
+  description String
+  icon        String
+  category    BadgeCategory
+  
+  users       User[]
+  
+  createdAt   DateTime @default(now())
+}
+
+enum BadgeCategory {
+  VERIFICATION  // 인증 관련
+  MEMBERSHIP    // 등급 관련
+  COMMUNITY     // 커뮤니티 관련
+  MARKET        // 마켓 관련
+  ACTIVITY      // 활동 관련
+}
+
+// ==================== 헬퍼 프로필 ====================
+
+model HelperProfile {
+  id          String   @id @default(cuid())
+  userId      String   @unique
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  bio         String?  // 간단한 자기소개 (이력서 아님)
+  categories  String[] // 가능 카테고리 ["청소", "수리", "이사"]
+  
+  // 위치
+  latitude    Float?
+  longitude   Float?
+  address     String?
+  
+  // 가격
+  pricePerHour  Int?   // 시간당 가격
+  pricePerJob   Int?   // 건당 가격
+  
+  // 평점
+  rating      Float    @default(0)
+  reviewCount Int      @default(0)
+  
+  // 서비스 가능 시간
+  availableDays  String[] // ["월", "화", "수"]
+  availableHours String?  // "09:00-18:00"
+  
+  // 인증
+  certifications String[]
+  experience     Int?     // 경력 (년)
+  
+  isActive    Boolean  @default(true)
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+// ==================== 커뮤니티 밋업 ====================
+
+model Meetup {
+  id          String   @id @default(cuid())
+  title       String
+  description String
+  category    MeetupCategory
+  
+  // 장소
+  location    String
+  latitude    Float?
+  longitude   Float?
+  isOnline    Boolean  @default(false)
+  onlineLink  String?
+  
+  // 시간
+  startTime   DateTime
+  endTime     DateTime?
+  isRecurring Boolean  @default(false)
+  recurrencePattern String? // "매주 토요일"
+  
+  // 참가
+  maxParticipants Int?
+  participants    MeetupParticipant[]
+  
+  // 채팅
+  chatRoom    ChatRoom?
+  
+  // 작성자
+  authorId    String
+  author      User     @relation(fields: [authorId], references: [id])
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+enum MeetupCategory {
+  REGULAR    // 정기 밋업
+  SMALL      // 소규모 모임
+  EVENT      // 이벤트
+  STUDY      // 스터디
+  HOBBY      // 취미
+}
+
+model MeetupParticipant {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  meetupId  String
+  meetup    Meetup   @relation(fields: [meetupId], references: [id], onDelete: Cascade)
+  
+  status    ParticipantStatus @default(PENDING)
+  joinedAt  DateTime @default(now())
+  
+  @@unique([userId, meetupId])
+}
+
+enum ParticipantStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+// ==================== 채팅 ====================
+
+model ChatRoom {
+  id          String   @id @default(cuid())
+  meetupId    String?  @unique
+  meetup      Meetup?  @relation(fields: [meetupId], references: [id], onDelete: Cascade)
+  
+  name        String?
+  messages    ChatMessage[]
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model ChatMessage {
+  id          String   @id @default(cuid())
+  roomId      String
+  room        ChatRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  
+  senderId    String
+  sender      User     @relation(fields: [senderId], references: [id])
+  
+  content     String
+  type        MessageType @default(TEXT)
+  
+  // 자동 모더레이션
+  isBlocked   Boolean  @default(false)
+  blockReason String?
+  
+  createdAt   DateTime @default(now())
+}
+
+enum MessageType {
+  TEXT
+  IMAGE
+  SYSTEM
+}
+
+// ==================== 마켓 ====================
+
+model MarketItem {
+  id          String   @id @default(cuid())
+  sellerId    String
+  seller      User     @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  
+  title       String
+  description String
+  images      String[]
+  
+  // 카테고리
+  type        MarketType
+  category    String   // "전자기기", "의류", "가구" 등
+  
+  // 가격
+  price       Int      // 0이면 무료나눔
+  isFree      Boolean  @default(false)
+  
+  // 위치
+  latitude    Float?
+  longitude   Float?
+  address     String?
+  
+  // 상태
+  status      ItemStatus @default(ACTIVE)
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+enum MarketType {
+  SELL    // 사고팔기
+  FREE    // 무료나눔
+}
+
+enum ItemStatus {
+  ACTIVE
+  RESERVED
+  SOLD
+  EXPIRED
+}
+
+// ==================== 리뷰 ====================
+
+model Review {
+  id          String   @id @default(cuid())
+  
+  authorId    String
+  author      User     @relation("ReviewAuthor", fields: [authorId], references: [id])
+  
+  targetId    String
+  target      User     @relation("ReviewTarget", fields: [targetId], references: [id])
+  
+  rating      Int      // 1-5
+  content     String?
+  images      String[]
+  
+  // 거래 관련
+  itemType    ReviewType
+  itemId      String?  // 관련 아이템 ID
+  
+  createdAt   DateTime @default(now())
+}
+
+enum ReviewType {
+  HELPER    // 헬퍼 서비스
+  MARKET    // 마켓 거래
+  MEETUP    // 밋업 참석
+}
+
+// ==================== 신고 ====================
+
+model Report {
+  id          String   @id @default(cuid())
+  
+  reporterId  String
+  reporter    User     @relation(fields: [reporterId], references: [id])
+  
+  targetId    String
+  target      User     @relation(fields: [targetId], references: [id])
+  
+  reason      ReportReason
+  description String?
+  evidence    String[] // 증거 이미지/텍스트
+  
+  status      ReportStatus @default(PENDING)
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+enum ReportReason {
+  HARASSMENT    // 괴롭힘
+  VIOLENCE      // 폭력
+  SPAM          // 스팸
+  FRAUD         // 사기
+  INAPPROPRIATE // 부적절한 콘텐츠
+  OTHER         // 기타
+}
+
+enum ReportStatus {
+  PENDING
+  REVIEWING
+  RESOLVED
+  DISMISSED
+}
+
+// ==================== 알림 ====================
+
+model Notification {
+  id          String   @id @default(cuid())
+  userId      String
+  
+  title       String
+  content     String
+  type        NotificationType
+  
+  isRead      Boolean  @default(false)
+  link        String?
+  
+  createdAt   DateTime @default(now())
+}
+
+enum NotificationType {
+  MEETUP
+  CHAT
+  MARKET
+  SYSTEM
+  BADGE
+}

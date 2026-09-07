@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: helper-app
+  namespace: helper-app
+  labels:
+    app: helper-app
+spec:
+  type: ClusterIP
+  selector:
+    app: helper-app
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
