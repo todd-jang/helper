@@ -39,3 +39,15 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+node_modules/
+dist/
+.env
+
+# agent skills (not project artifacts)
+.agents/skills/
+.claude/skills/
+.cursor/skills/
+.devin/skills/
+
+# prisma next notes
+prisma-next.md

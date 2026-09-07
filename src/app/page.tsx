@@ -36,8 +36,10 @@ export default function HomePage() {
 
       {/* AI 과외 서비스 */}
       <section className="px-4 py-4">
-        <Link
-          href="/tutor"
+        <a
+          href="http://localhost:3100"
+          target="_blank"
+          rel="noopener noreferrer"
           className="block bg-gradient-to-r from-violet-500 to-purple-600 rounded-2xl p-5 text-white active:scale-[0.98] transition-transform"
         >
           <div className="flex items-center justify-between">
@@ -52,7 +54,7 @@ export default function HomePage() {
               <GraduationCap size={24} />
             </div>
           </div>
-        </Link>
+        </a>
       </section>
 
       {/* Categories */}
