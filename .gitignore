@@ -51,3 +51,12 @@ dist/
 
 # prisma next notes
 prisma-next.md
+
+# large model weights (never committed)
+*.pt
+*.onnx
+*.pth
+
+# playwright artifacts
+test-results/
+playwright-report/
