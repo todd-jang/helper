@@ -1,21 +1,222 @@
 // use prisma-next
 
 model User {
-  id        Int      @id @default(autoincrement())
-  email     String   @unique
-  username  String?
+  id                 Int                @id @default(autoincrement())
+  phone              String             @unique
+  email              String?            @unique
+  passwordHash       String?
+  name               String
+  nickname           String?
+  profileImage       String?
+  membershipType     String             @default("FREE")
+  membershipExpiry   TimestamptzString?
+  isPhoneVerified    Boolean            @default(false)
+  isIdentityVerified Boolean            @default(false)
+  riskLevel          String             @default("MEDIUM")
+  warningCount       Int                @default(0)
+  isBlocked          Boolean            @default(false)
+  blockedAt          TimestamptzString?
+  blockReason        String?
+  isHelper           Boolean            @default(false)
+  helperType         String?
+  helperProfile      HelperProfile?
+  userBadges         UserBadge[]
+  authoredMeetups    Meetup[]
+  meetupParticipants MeetupParticipant[]
+  chatMessages       ChatMessage[]
+  marketItems        MarketItem[]
+  reviewsGiven       Review[]           @relation("ReviewAuthor")
+  reviewsReceived    Review[]           @relation("ReviewTarget")
+  reportsGiven       Report[]           @relation("ReportAuthor")
+  reportsReceived    Report[]           @relation("ReportTarget")
+  notifications      Notification[]
+  createdAt          TimestamptzString  @default(now())
+  updatedAt          temporal.updatedAtString()
+}
+
+model BlockedPhone {
+  id        Int               @id @default(autoincrement())
+  phone     String            @unique
+  reason    String
+  blockedAt TimestamptzString @default(now())
+}
+
+model VerificationCode {
+  id        Int               @id @default(autoincrement())
+  phone     String
+  code      String
+  expiresAt TimestamptzString
+  verified  Boolean           @default(false)
+  createdAt TimestamptzString @default(now())
+
+  @@index([phone])
+}
+
+model Badge {
+  id          Int               @id @default(autoincrement())
+  name        String            @unique
+  description String
+  icon        String
+  category    String
+  userBadges  UserBadge[]
+  createdAt   TimestamptzString @default(now())
+}
+
+model UserBadge {
+  id       Int               @id @default(autoincrement())
+  userId   Int
+  user     User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  badgeId  Int
+  badge    Badge             @relation(fields: [badgeId], references: [id], onDelete: Cascade)
+  earnedAt TimestamptzString @default(now())
+
+  @@unique([userId, badgeId])
+}
+
+model HelperProfile {
+  id                 Int               @id @default(autoincrement())
+  userId             Int               @unique
+  user               User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category           String
+  categoriesJson     String            @default("[]")
+  location           String
+  address            String?
+  latitude           Float?
+  longitude          Float?
+  price              Int
+  currency           String            @default("KRW")
+  pricePerJob        Int?
+  rating             Float             @default(0)
+  reviewCount        Int               @default(0)
+  isElderly          Boolean           @default(false)
+  isPopular          Boolean           @default(false)
+  bio                String
+  availableDaysJson  String            @default("[]")
+  availableHours     String?
+  certificationsJson String            @default("[]")
+  experience         Int?
+  isActive           Boolean           @default(true)
+  createdAt          TimestamptzString @default(now())
+  updatedAt          temporal.updatedAtString()
+}
+
+model Meetup {
+  id                Int                 @id @default(autoincrement())
+  title             String
+  description       String
+  category          String              @default("REGULAR")
+  location          String
+  latitude          Float?
+  longitude         Float?
+  isOnline          Boolean             @default(false)
+  onlineLink        String?
+  startTime         TimestamptzString
+  endTime           TimestamptzString?
+  isRecurring       Boolean             @default(false)
+  recurrencePattern String?
+  maxParticipants   Int                 @default(15)
+  authorId          Int
+  author            User                @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  participants      MeetupParticipant[]
+  chatRoom          ChatRoom?
+  createdAt         TimestamptzString   @default(now())
+  updatedAt         temporal.updatedAtString()
+}
+
+model MeetupParticipant {
+  id       Int               @id @default(autoincrement())
+  userId   Int
+  user     User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  meetupId Int
+  meetup   Meetup            @relation(fields: [meetupId], references: [id], onDelete: Cascade)
+  status   String            @default("APPROVED")
+  joinedAt TimestamptzString @default(now())
+
+  @@unique([userId, meetupId])
+}
+
+model ChatRoom {
+  id        Int               @id @default(autoincrement())
+  meetupId  Int?              @unique
+  meetup    Meetup?           @relation(fields: [meetupId], references: [id], onDelete: Cascade)
   name      String?
-  posts     Post[]
+  messages  ChatMessage[]
   createdAt TimestamptzString @default(now())
   updatedAt temporal.updatedAtString()
 }
 
-model Post {
-  id        Int      @id @default(autoincrement())
-  title     String
-  content   String?
-  author    User     @relation(fields: [authorId], references: [id])
+model ChatMessage {
+  id          Int               @id @default(autoincrement())
+  roomId      Int
+  room        ChatRoom          @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  senderId    Int
+  sender      User              @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  content     String
+  type        String            @default("TEXT")
+  isBlocked   Boolean           @default(false)
+  blockReason String?
+  createdAt   TimestamptzString @default(now())
+
+  @@index([roomId])
+}
+
+model MarketItem {
+  id          Int               @id @default(autoincrement())
+  sellerId    Int
+  seller      User              @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  title       String
+  description String
+  imagesJson  String            @default("[]")
+  type        String            @default("SELL")
+  category    String
+  price       Int               @default(0)
+  currency    String            @default("KRW")
+  isFree      Boolean           @default(false)
+  location    String
+  address     String?
+  latitude    Float?
+  longitude   Float?
+  status      String            @default("ACTIVE")
+  createdAt   TimestamptzString @default(now())
+  updatedAt   temporal.updatedAtString()
+}
+
+model Review {
+  id        Int               @id @default(autoincrement())
   authorId  Int
+  author    User              @relation("ReviewAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  targetId  Int
+  target    User              @relation("ReviewTarget", fields: [targetId], references: [id], onDelete: Cascade)
+  rating    Int
+  content   String?
+  itemType  String
+  itemId    Int?
   createdAt TimestamptzString @default(now())
-  updatedAt temporal.updatedAtString()
+}
+
+model Report {
+  id          Int               @id @default(autoincrement())
+  reporterId  Int
+  reporter    User              @relation("ReportAuthor", fields: [reporterId], references: [id], onDelete: Cascade)
+  targetId    Int
+  target      User              @relation("ReportTarget", fields: [targetId], references: [id], onDelete: Cascade)
+  reason      String
+  description String?
+  status      String            @default("PENDING")
+  createdAt   TimestamptzString @default(now())
+  updatedAt   temporal.updatedAtString()
+}
+
+model Notification {
+  id        Int               @id @default(autoincrement())
+  userId    Int
+  user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  content   String
+  type      String
+  isRead    Boolean           @default(false)
+  link      String?
+  createdAt TimestamptzString @default(now())
+
+  @@index([userId])
 }

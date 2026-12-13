@@ -1,100 +1,89 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import { ArrowLeft, Send, Shield } from 'lucide-react';
-import { io, Socket } from 'socket.io-client';
+import { ArrowLeft, Send, Shield, AlertTriangle } from 'lucide-react';
+import { format } from 'date-fns';
 
 type ChatMessage = {
   id: number;
-  senderId: string;
+  senderId: number;
   senderName: string;
-  text: string;
-  createdAt: Date;
-  isMine: boolean;
+  content: string;
+  timestamp: string;
 };
-
-const initialMessages: ChatMessage[] = [
-  {
-    id: 1,
-    senderId: '1',
-    senderName: '김영수',
-    text: '안녕하세요! 주말 라이딩 참여하시는 분들 환영합니다~',
-    createdAt: new Date('2026-09-12T18:30:00'),
-    isMine: false,
-  },
-  {
-    id: 2,
-    senderId: '2',
-    senderName: '박지민',
-    text: '저도 참여합니다!',
-    createdAt: new Date('2026-09-12T18:35:00'),
-    isMine: false,
-  },
-];
 
 export default function ChatRoomPage() {
   const params = useParams();
   const router = useRouter();
   const roomId = params.id as string;
 
-  const [messages, setMessages] = useState<ChatMessage[]>(initialMessages);
+  const [roomName, setRoomName] = useState('밋업 채팅방');
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
-  const [connected, setConnected] = useState(false);
-  const socketRef = useRef<Socket | null>(null);
+  const [error, setError] = useState('');
+  const [sending, setSending] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    // NOTE: Socket server will be wired to the meetup chat endpoint once
-    // the backend is provisioned. For now the UI runs with local state.
-    const socket = io(process.env.NEXT_PUBLIC_SOCKET_URL || '/', {
-      path: '/api/socket',
-      autoConnect: false,
-    });
-    socketRef.current = socket;
-
+  const loadMessages = useCallback(async () => {
     try {
-      socket.connect();
-      socket.on('connect', () => {
-        setConnected(true);
-        socket.emit('join-room', { roomId });
-      });
-      socket.on('message', (msg: ChatMessage) => {
-        setMessages((prev) => [
-          ...prev,
-          { ...msg, createdAt: new Date(msg.createdAt) },
-        ]);
-      });
-      socket.on('connect_error', () => setConnected(false));
-    } catch {
-      setConnected(false);
+      const res = await fetch(`/api/chat/${roomId}/messages`);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.roomName) setRoomName(data.roomName);
+      if (Array.isArray(data.messages)) {
+        setMessages(data.messages);
+      }
+    } catch (err) {
+      console.error(err);
     }
-
-    return () => {
-      socket.disconnect();
-    };
   }, [roomId]);
 
   useEffect(() => {
+    loadMessages();
+    const timer = setInterval(loadMessages, 3000);
+    return () => clearInterval(timer);
+  }, [loadMessages]);
+
+  useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages]);
+  }, [messages.length]);
 
-  const handleSend = () => {
+  const handleSend = async (e?: React.FormEvent) => {
+    e?.preventDefault();
     const trimmed = input.trim();
-    if (!trimmed) return;
+    if (!trimmed || sending) return;
 
-    const newMsg: ChatMessage = {
-      id: Date.now(),
-      senderId: 'me',
-      senderName: '나',
-      text: trimmed,
-      createdAt: new Date(),
-      isMine: true,
-    };
-    setMessages((prev) => [...prev, newMsg]);
-    setInput('');
+    setError('');
+    setSending(true);
+    try {
+      const res = await fetch(`/api/chat/${roomId}/messages`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content: trimmed }),
+      });
+      const data = await res.json();
 
-    socketRef.current?.emit('send-message', { roomId, text: trimmed });
+      if (!res.ok) {
+        if (res.status === 401) {
+          setError('채팅을 보내려면 로그인이 필요합니다.');
+        } else {
+          setError(data.error ?? '메시지 전송에 실패했습니다.');
+        }
+        return;
+      }
+
+      setInput('');
+      if (data.message) {
+        setMessages((prev) => [...prev, data.message]);
+      } else {
+        await loadMessages();
+      }
+    } catch {
+      setError('메시지 전송 중 오류가 발생했습니다.');
+    } finally {
+      setSending(false);
+    }
   };
 
   return (
@@ -104,71 +93,61 @@ export default function ChatRoomPage() {
           <ArrowLeft size={20} />
         </button>
         <div className="flex-1">
-          <h1 className="font-semibold">밋업 채팅방</h1>
-          <p className="text-xs text-gray-500">
-            {connected ? '연결됨' : '새로고침되지 않음'}
-          </p>
+          <h1 className="font-semibold">{roomName}</h1>
+          <p className="text-xs text-green-600">실시간 DB 동기화 중</p>
         </div>
       </div>
 
       <div className="mx-4 mt-3 bg-blue-50 border border-blue-100 rounded-xl px-3 py-2 flex items-center gap-2">
-        <Shield size={14} className="text-blue-500" />
+        <Shield size={14} className="text-blue-500 flex-shrink-0" />
         <p className="text-xs text-blue-700">
-          채팅은 밋업 참여자들끼리만 공유됩니다. 불쾌한 언행은 자동 차단됩니다.
+          채팅은 밋업 참여자들끼리만 공유됩니다. 불량/폭력 언행 3회 누적 시 자동 영구 차단됩니다.
         </p>
       </div>
 
-      <div className="flex-1 p-4 space-y-3 overflow-y-auto">
+      {error && (
+        <div className="mx-4 mt-2 bg-red-50 border border-red-200 rounded-xl px-3 py-2 flex items-center gap-2 text-xs text-red-700">
+          <AlertTriangle size={14} className="flex-shrink-0" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3 pb-24">
         {messages.map((msg) => (
-          <div
-            key={msg.id}
-            className={`flex ${msg.isMine ? 'justify-end' : 'justify-start'}`}
-          >
-            <div
-              className={`max-w-[75%] rounded-2xl px-4 py-2.5 ${
-                msg.isMine
-                  ? 'bg-blue-500 text-white rounded-br-md'
-                  : 'bg-white border border-gray-100 rounded-bl-md'
-              }`}
-            >
-              {!msg.isMine && (
-                <p className="text-xs font-medium text-gray-500 mb-1">
-                  {msg.senderName}
-                </p>
-              )}
-              <p className="text-sm whitespace-pre-wrap break-words">{msg.text}</p>
-              <p
-                className={`text-[10px] mt-1 ${
-                  msg.isMine ? 'text-blue-100' : 'text-gray-400'
-                }`}
-              >
-                {new Date(msg.createdAt).toLocaleTimeString('ko-KR', {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                })}
-              </p>
+          <div key={msg.id} className="flex flex-col items-start">
+            <span className="text-xs text-gray-500 mb-1 ml-1">{msg.senderName}</span>
+            <div className="flex items-end gap-2 max-w-[85%]">
+              <div className="bg-white border border-gray-100 rounded-2xl rounded-tl-sm px-4 py-2.5 shadow-sm">
+                <p className="text-sm text-gray-800 whitespace-pre-wrap">{msg.content}</p>
+              </div>
+              <span className="text-[10px] text-gray-400 flex-shrink-0">
+                {format(new Date(msg.timestamp), 'HH:mm')}
+              </span>
             </div>
           </div>
         ))}
         <div ref={bottomRef} />
       </div>
 
-      <div className="bg-white border-t border-gray-200 p-3 flex items-center gap-2">
+      <form
+        onSubmit={handleSend}
+        className="fixed bottom-16 left-0 right-0 bg-white border-t border-gray-200 px-4 py-2.5 flex items-center gap-2 max-w-lg mx-auto"
+      >
         <input
           type="text"
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && handleSend()}
           placeholder="메시지를 입력하세요"
           className="flex-1 px-4 py-2.5 bg-gray-100 rounded-full text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
         />
         <button
-          onClick={handleSend}
-          className="w-10 h-10 bg-blue-500 text-white rounded-full flex items-center justify-center active:scale-95 transition-transform"
+          type="submit"
+          disabled={!input.trim() || sending}
+          className="w-10 h-10 bg-blue-500 text-white rounded-full flex items-center justify-center disabled:opacity-50"
         >
           <Send size={18} />
         </button>
-      </div>
+      </form>
     </div>
   );
 }

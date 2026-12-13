@@ -1,58 +1,166 @@
 "use client";
 
-import { useState } from "react";
-import { MapPin, SlidersHorizontal } from "lucide-react";
+import { useEffect, useState } from "react";
+import { SlidersHorizontal } from "lucide-react";
 import { SearchBar } from "@/components/SearchBar";
 import { FilterChips } from "@/components/FilterChips";
 import { HelperCard } from "@/components/HelperCard";
+import { HelperMap } from "@/components/HelperMap";
+import { useI18n } from "@/components/I18nProvider";
+import { DEFAULT_COORDS } from "@/lib/geo";
 
-const categories = ["전체", "청소", "수리", "이사", "육아", "테크", "기타"];
-
-const mockHelpers = [
-  { id: "1", name: "김도우미", category: "청소", rating: 4.9, reviews: 128, price: 15000, distance: 0.3, badge: "verified" as const },
-  { id: "2", name: "이수리꾼", category: "수리", rating: 4.8, reviews: 89, price: 20000, distance: 0.8, badge: "premium" as const },
-  { id: "3", name: "박이사팀", category: "이사", rating: 4.7, reviews: 156, price: 50000, distance: 1.2, badge: "verified" as const },
-  { id: "4", name: "정어르신", category: "청소", rating: 4.9, reviews: 67, price: 12000, distance: 0.5, badge: "senior" as const },
-  { id: "5", name: "최테크맨", category: "테크", rating: 4.5, reviews: 23, price: 25000, distance: 2.1, badge: "new" as const },
-  { id: "6", name: "한육아맘", category: "육아", rating: 4.8, reviews: 45, price: 18000, distance: 1.5, badge: "verified" as const },
+const categories = ["전체", "청소", "어르신", "수리", "이사", "육아", "기타"];
+const radiusOptions: Array<{ labelKo: string; labelEn: string; value: number | null }> = [
+  { labelKo: "전체 거리", labelEn: "Any distance", value: null },
+  { labelKo: "1km 이내", labelEn: "Within 1km", value: 1 },
+  { labelKo: "3km 이내", labelEn: "Within 3km", value: 3 },
+  { labelKo: "5km 이내", labelEn: "Within 5km", value: 5 },
+  { labelKo: "10km 이내", labelEn: "Within 10km", value: 10 },
 ];
 
+type ApiHelper = {
+  id: number;
+  name: string;
+  category: string;
+  location: string;
+  latitude: number | null;
+  longitude: number | null;
+  distanceKm: number;
+  rating: number;
+  reviewCount: number;
+  price: number;
+  currency?: string;
+  isVerified: boolean;
+  isPremium: boolean;
+  isElderly: boolean;
+  isPopular: boolean;
+  bio: string;
+};
+
+function toBadge(h: ApiHelper): "verified" | "premium" | "senior" | "popular" | "new" {
+  if (h.isElderly) return "senior";
+  if (h.isPremium) return "premium";
+  if (h.isVerified) return "verified";
+  return "new";
+}
+
 export default function HelpersPage() {
+  const { locale, t } = useI18n();
   const [selectedCategory, setSelectedCategory] = useState("전체");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [coords, setCoords] = useState(DEFAULT_COORDS);
+  const [radiusKm, setRadiusKm] = useState<number | null>(null);
+  const [helpers, setHelpers] = useState<ApiHelper[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const handleUseMyLocation = () => {
+    if (typeof navigator !== "undefined" && navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          setCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+        },
+        () => {
+          setCoords(DEFAULT_COORDS);
+        },
+      );
+    }
+  };
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const params = new URLSearchParams();
+    params.set("lat", String(coords.lat));
+    params.set("lng", String(coords.lng));
+    if (radiusKm !== null) params.set("radiusKm", String(radiusKm));
+    if (selectedCategory !== "전체") params.set("category", selectedCategory);
+    if (searchQuery.trim()) params.set("q", searchQuery.trim());
+
+    setLoading(true);
+    fetch(`/api/helpers?${params.toString()}`, { signal: controller.signal })
+      .then((res) => res.json())
+      .then((data) => {
+        setHelpers(Array.isArray(data) ? data : []);
+      })
+      .catch((err) => {
+        if (err.name !== "AbortError") console.error(err);
+      })
+      .finally(() => setLoading(false));
+
+    return () => controller.abort();
+  }, [selectedCategory, searchQuery, coords, radiusKm]);
 
   return (
     <div className="min-h-screen">
-      {/* Map Placeholder */}
-      <div className="h-[40vh] bg-gray-200 relative">
-        <div className="absolute inset-0 flex items-center justify-center text-gray-500">
-          <div className="text-center">
-            <MapPin size={48} className="mx-auto mb-2 text-blue-500" />
-            <p className="font-medium">지도 영역</p>
-            <p className="text-sm">위치 정보를 불러오는 중...</p>
-          </div>
-        </div>
-        {/* Current location marker */}
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2">
-          <div className="w-4 h-4 bg-blue-500 rounded-full border-2 border-white shadow-lg"></div>
-        </div>
-      </div>
+      <HelperMap
+        helpers={helpers}
+        centerLat={coords.lat}
+        centerLng={coords.lng}
+        radiusKm={radiusKm}
+        onUseMyLocation={handleUseMyLocation}
+      />
 
       {/* Filters */}
-      <div className="bg-white px-4 py-3 border-b">
-        <div className="flex items-center gap-2 mb-3">
-          <SearchBar placeholder="헬퍼 검색" />
-          <button className="p-2.5 bg-gray-100 rounded-xl">
+      <div className="bg-white px-4 py-3 border-b space-y-2">
+        <div className="flex items-center gap-2">
+          <SearchBar placeholder={t("helpersSearch")} onSearch={setSearchQuery} />
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedCategory("전체");
+              setSearchQuery("");
+              setRadiusKm(null);
+            }}
+            className="p-2.5 bg-gray-100 rounded-xl"
+            title="Reset"
+          >
             <SlidersHorizontal size={18} className="text-gray-600" />
           </button>
         </div>
         <FilterChips categories={categories} selected={selectedCategory} onSelect={setSelectedCategory} />
+        <div className="flex gap-1.5 overflow-x-auto hide-scrollbar pb-1">
+          {radiusOptions.map((opt) => (
+            <button
+              key={opt.labelKo}
+              type="button"
+              onClick={() => setRadiusKm(opt.value)}
+              className={`flex-shrink-0 px-3 py-1 rounded-full text-xs font-medium border transition-colors ${
+                radiusKm === opt.value
+                  ? "bg-blue-50 border-blue-500 text-blue-600"
+                  : "bg-white border-gray-200 text-gray-600 hover:bg-gray-50"
+              }`}
+            >
+              {locale === "en" ? opt.labelEn : opt.labelKo}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* Helper List */}
       <div className="px-4 py-4 space-y-3">
-        <p className="text-sm text-gray-500">총 {mockHelpers.length}명의 헬퍼</p>
-        {mockHelpers.map((helper) => (
-          <HelperCard key={helper.id} {...helper} />
+        <p className="text-sm text-gray-500">
+          {loading
+            ? t("loading")
+            : locale === "en"
+              ? `${helpers.length}${t("helpersTotal")}`
+              : `총 ${helpers.length}${t("helpersTotal")}`}
+        </p>
+        {!loading && helpers.length === 0 && (
+          <div className="bg-white rounded-xl p-6 text-center text-sm text-gray-500">
+            {t("helpersEmpty")}
+          </div>
+        )}
+        {helpers.map((helper) => (
+          <HelperCard
+            key={helper.id}
+            id={String(helper.id)}
+            name={helper.name}
+            category={`${helper.category} · ${helper.location}`}
+            rating={helper.rating}
+            reviews={helper.reviewCount}
+            price={helper.price}
+            distance={helper.distanceKm}
+            badge={toBadge(helper)}
+          />
         ))}
       </div>
     </div>

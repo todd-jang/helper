@@ -1,24 +1,49 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { SearchBar } from "@/components/SearchBar";
 import { ItemCard } from "@/components/ItemCard";
+import { useI18n } from "@/components/I18nProvider";
 
-const mockItems = [
-  { id: "1", title: "중고 자전거", price: 50000, image: null, seller: "박 sellers", badge: "verified" as const, distance: 0.3, time: "2시간 전", type: "sell" as const },
-  { id: "2", title: "아이폰 14 케이스", price: 15000, image: null, seller: "이 구매자", badge: "premium" as const, distance: 0.8, time: "3시간 전", type: "sell" as const },
-  { id: "3", title: "이케아 책상", price: 80000, image: null, seller: "최 판매자", badge: "verified" as const, distance: 1.2, time: "5시간 전", type: "sell" as const },
-  { id: "4", title: "아기 옷 세트", price: 0, image: null, seller: "한 육아맘", badge: "verified" as const, distance: 0.5, time: "1일 전", type: "free" as const },
-  { id: "5", title: "책 10권", price: 0, image: null, seller: "김 나눔", badge: "new" as const, distance: 1.5, time: "2일 전", type: "free" as const },
-  { id: "6", title: "에어컨 리모컨", price: 20000, image: null, seller: "강 판매", badge: "verified" as const, distance: 2.1, time: "3일 전", type: "sell" as const },
-];
+type ApiMarketItem = {
+  id: number;
+  title: string;
+  price: number;
+  currency?: string;
+  isFree: boolean;
+  type: "SELL" | "FREE";
+  location: string;
+  category: string;
+  seller: { name: string; isVerified: boolean };
+  createdAt: string;
+};
 
 export default function MarketPage() {
+  const { t } = useI18n();
   const [activeTab, setActiveTab] = useState<"sell" | "free">("sell");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [items, setItems] = useState<ApiMarketItem[]>([]);
+  const [loading, setLoading] = useState(true);
 
-  const filteredItems = mockItems.filter((item) =>
-    activeTab === "sell" ? item.type === "sell" : item.type === "free"
-  );
+  useEffect(() => {
+    const controller = new AbortController();
+    const params = new URLSearchParams();
+    params.set("type", activeTab === "sell" ? "SELL" : "FREE");
+    if (searchQuery.trim()) params.set("q", searchQuery.trim());
+
+    setLoading(true);
+    fetch(`/api/market?${params.toString()}`, { signal: controller.signal })
+      .then((res) => res.json())
+      .then((data) => {
+        setItems(Array.isArray(data?.items) ? data.items : []);
+      })
+      .catch((err) => {
+        if (err.name !== "AbortError") console.error(err);
+      })
+      .finally(() => setLoading(false));
+
+    return () => controller.abort();
+  }, [activeTab, searchQuery]);
 
   return (
     <div className="min-h-screen">
@@ -33,7 +58,7 @@ export default function MarketPage() {
                 : "border-transparent text-gray-500"
             }`}
           >
-            사고팔기
+            {t("marketSell")}
           </button>
           <button
             onClick={() => setActiveTab("free")}
@@ -43,23 +68,40 @@ export default function MarketPage() {
                 : "border-transparent text-gray-500"
             }`}
           >
-            무료나눔
+            {t("marketFree")}
           </button>
         </div>
       </div>
 
       {/* Search */}
       <div className="px-4 py-3 bg-white">
-        <SearchBar placeholder="물건 검색" />
+        <SearchBar placeholder={t("marketSearch")} onSearch={setSearchQuery} />
       </div>
 
       {/* Items Grid */}
       <div className="px-4 py-4">
-        <div className="grid grid-cols-2 gap-3">
-          {filteredItems.map((item) => (
-            <ItemCard key={item.id} {...item} />
-          ))}
-        </div>
+        {loading ? (
+          <p className="text-sm text-gray-500 text-center py-8">{t("loading")}</p>
+        ) : items.length === 0 ? (
+          <p className="text-sm text-gray-500 text-center py-8">{t("marketEmpty")}</p>
+        ) : (
+          <div className="grid grid-cols-2 gap-3">
+            {items.map((item) => (
+              <ItemCard
+                key={item.id}
+                id={String(item.id)}
+                title={item.title}
+                price={item.price}
+                image={null}
+                seller={item.seller.name}
+                badge={item.seller.isVerified ? "verified" : "new"}
+                distance={0.8}
+                time={item.location}
+                type={item.isFree ? "free" : "sell"}
+              />
+            ))}
+          </div>
+        )}
       </div>
 
       {/* FAB */}

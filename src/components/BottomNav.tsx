@@ -3,15 +3,17 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Search, ShoppingBag, Users } from "lucide-react";
-
-const navItems = [
-  { href: "/helpers", label: "헬퍼찾기", icon: Search },
-  { href: "/market", label: "마켓", icon: ShoppingBag },
-  { href: "/community", label: "커뮤니티", icon: Users },
-];
+import { useI18n } from "@/components/I18nProvider";
 
 export function BottomNav() {
   const pathname = usePathname();
+  const { t } = useI18n();
+
+  const navItems = [
+    { href: "/helpers", label: t("navHelpers"), icon: Search },
+    { href: "/market", label: t("navMarket"), icon: ShoppingBag },
+    { href: "/community", label: t("navCommunity"), icon: Users },
+  ];
 
   return (
     <nav className="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 z-50">
